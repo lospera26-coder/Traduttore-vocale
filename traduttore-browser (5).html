@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traduttore vocale IT ⇄ EN</title>
+<style>
+  :root{--bg:#faf9f6;--card:#fff;--ink:#1f1d1a;--mute:#7a756c;--line:#e7e3da;--acc:#c4552d;--acc2:#2d6a8f}
+  @media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#211f1c;--ink:#f1eee8;--mute:#9b958a;--line:#34312c;--acc:#e8805a;--acc2:#6fb0d6}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+  header{max-width:720px;margin:0 auto;padding:16px 16px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  h1{font-size:18px;margin:0;font-weight:650}
+  h1 span{color:var(--mute);font-weight:500}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+  button{font:inherit;cursor:pointer}
+  .ghost{background:none;border:1px solid var(--line);color:var(--mute);padding:6px 11px;border-radius:999px;font-size:13px}
+  #mode{color:var(--acc2);border-color:var(--acc2);font-weight:600}
+  main{max-width:720px;margin:0 auto;padding:8px 16px 170px}
+  .empty{color:var(--mute);text-align:center;margin-top:14vh;padding:0 10px}
+  .pair{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin:10px 0}
+  .tag{font-size:11px;letter-spacing:.06em;color:var(--acc2);font-weight:700}
+  .src{color:var(--mute);font-size:15px;margin-top:2px}
+  .out{font-size:20px;line-height:1.35;margin-top:6px;font-weight:550}
+  .wait{color:var(--mute);font-weight:400;font-style:italic;font-size:16px}
+  .err{color:var(--acc);font-size:15px;font-weight:400}
+  .live{border-style:dashed}
+  body:not(.showtext) .pair:not(.live) .out{display:none}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(to top,var(--bg) 70%,transparent);padding:18px 16px calc(16px + env(safe-area-inset-bottom))}
+  .bar-in{max-width:720px;margin:0 auto;display:flex;gap:10px;align-items:center}
+  #txt{flex:1;min-width:0;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:13px 18px;font:inherit;outline:none}
+  #mic{width:58px;height:58px;border-radius:50%;border:0;background:var(--acc);color:#fff;display:grid;place-items:center;flex:none}
+  #mic.on{animation:pulse 1.4s infinite}
+  #mic svg{width:26px;height:26px}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(196,85,45,.55)}100%{box-shadow:0 0 0 20px rgba(196,85,45,0)}}
+  #status{text-align:center;font-size:12px;color:var(--mute);margin-bottom:8px;min-height:16px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Italiano <span>⇄</span> English</h1>
+  <div class="btns">
+    <button class="ghost" id="mode">Auto</button>
+    <button class="ghost" id="show">Mostra testo</button>
+    <button class="ghost" id="clear">Cancella</button>
+  </div>
+</header>
+<main id="list">
+  <div class="empty" id="empty">Parla in italiano o in inglese.<br>Quando ti fermi, ti rispondo con la traduzione nell'altra lingua, a voce.</div>
+</main>
+<div class="bar">
+  <div id="status"></div>
+  <div class="bar-in">
+    <input id="txt" placeholder="Parla o scrivi (italiano o inglese)" autocomplete="off" enterkeyhint="send">
+    <button id="mic" aria-label="Microfono"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg></button>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const list=$('list'), empty=$('empty'), statusEl=$('status'), mic=$('mic'), txt=$('txt');
+
+// ---- Direzione: auto / it>en / en>it ----
+const MODES=['auto','it>en','en>it'];
+const MODE_LABEL={'auto':'Auto','it>en':'IT → EN','en>it':'EN → IT'};
+let mode='auto', lastSrc='it';
+$('mode').addEventListener('click',()=>{
+  mode=MODES[(MODES.indexOf(mode)+1)%MODES.length];
+  $('mode').textContent=MODE_LABEL[mode];
+  if(rec && mode!=='auto') rec.lang = mode==='en>it'?'en-US':'it-IT';
+});
+
+const IT=new Set(('il lo la le gli un una uno di che è e non sono ho ha hai per con come ma mi ti ci si questo questa questi anche più molto cosa dove quando perché perche grazie ciao buongiorno buonasera sì del della dei delle nel nella al alla da su io tu lui lei noi voi loro sto sta stai fare andare voglio vorrei puoi posso sei siamo avete hanno mio mia tuo tua suo sua dove quanto quanti bene male oggi domani ieri adesso ora qui là').split(' '));
+const EN=new Set(('the an of and is are was were be to that it for you i he she we they have has do does not with this what where when why how can will would could please thanks hello hi yes my your his her our their on at from but or so very just there here want need like going am been being them us me what which who').split(' '));
+function detect(t){
+  const w=t.toLowerCase().replace(/[^a-zàèéìòù'\s]/g,' ').split(/\s+/).filter(Boolean);
+  let it=0,en=0;
+  for(const x of w){ if(IT.has(x)) it++; if(EN.has(x)) en++; if(/[àèéìòù]/.test(x)) it+=1; if(/^(the|ing)$/.test(x)) en++; }
+  if(it>en) return 'it'; if(en>it) return 'en';
+  return lastSrc;
+}
+
+// ---- Traduzione: Translator API di Chrome (se c'è), altrimenti MyMemory ----
+const localTr={};
+async function getLocal(src,tgt){
+  const k=src+tgt;
+  if(k in localTr) return localTr[k];
+  localTr[k]=null;
+  try{
+    if('Translator' in self){
+      const av=await Translator.availability({sourceLanguage:src,targetLanguage:tgt});
+      if(av==='available') localTr[k]=await Translator.create({sourceLanguage:src,targetLanguage:tgt});
+    }
+  }catch(e){ localTr[k]=null; }
+  return localTr[k];
+}
+async function translate(t,src,tgt){
+  const l=await getLocal(src,tgt);
+  if(l){ try{ return await l.translate(t); }catch(e){} }
+  const r=await fetch('https://api.mymemory.translated.net/get?langpair='+src+'|'+tgt+'&q='+encodeURIComponent(t));
+  if(!r.ok) throw new Error('http '+r.status);
+  const j=await r.json();
+  const out=j&&j.responseData&&j.responseData.translatedText;
+  if(!out || Number(j.responseStatus)!==200 || /MYMEMORY WARNING|NO QUERY SPECIFIED|INVALID|PLEASE SELECT/i.test(out)) throw new Error('servizio');
+  const d=document.createElement('textarea'); d.innerHTML=out;
+  return d.value;
+}
+
+// ---- Voce ----
+// mentre la pagina parla, ignora quello che il microfono sente (altrimenti si riascolta da sola)
+let speaking=0, muteUntil=0;
+const isMuted=()=>speaking>0||Date.now()<muteUntil;
+function speak(t,lang){
+  if(!('speechSynthesis' in window)) return;
+  const u=new SpeechSynthesisUtterance(t); u.lang=lang==='it'?'it-IT':'en-US'; u.rate=1;
+  const v=speechSynthesis.getVoices().find(v=>v.lang&&v.lang.toLowerCase().startsWith(lang));
+  if(v) u.voice=v;
+  speaking++; clearTimeout(idle);
+  const fin=()=>{ speaking=Math.max(0,speaking-1); muteUntil=Date.now()+2000; };
+  u.onend=fin; u.onerror=fin;
+  speechSynthesis.speak(u);
+}
+if('speechSynthesis' in window) speechSynthesis.getVoices();
+
+// ---- Elementi ----
+function addPair(text){
+  empty.hidden=true;
+  let src;
+  if(mode==='it>en') src='it'; else if(mode==='en>it') src='en'; else src=detect(text);
+  lastSrc=src;
+  const tgt=src==='it'?'en':'it';
+  const d=document.createElement('div'); d.className='pair';
+  const tag=document.createElement('div'); tag.className='tag'; tag.textContent=src.toUpperCase()+' → '+tgt.toUpperCase();
+  const a=document.createElement('div'); a.className='src'; a.textContent=text;
+  const b=document.createElement('div'); b.className='out wait'; b.textContent='traduco…';
+  d.append(tag,a,b); list.appendChild(d); d.scrollIntoView({block:'center',behavior:'smooth'});
+  translate(text,src,tgt)
+    .then(o=>{b.className='out';b.textContent=o;speak(o,tgt);})
+    .catch(()=>{b.className='out err';b.textContent='Traduzione non riuscita (sei online?).';speak(tgt==='en'?'Translation failed.':'Traduzione non riuscita.',tgt);});
+}
+
+let liveEl=null;
+function setLive(t){
+  if(!t){ if(liveEl){liveEl.remove();liveEl=null;} return; }
+  empty.hidden=true;
+  if(!liveEl){ liveEl=document.createElement('div'); liveEl.className='pair live'; liveEl.innerHTML='<div class="src"></div>'; list.appendChild(liveEl); }
+  liveEl.firstChild.textContent=t+' …'; liveEl.scrollIntoView({block:'center'});
+}
+
+// ---- Campo di testo / microfono della tastiera: invio automatico quando ti fermi ----
+let idle=null, doneWords=[];
+const norm=w=>w.toLowerCase().replace(/[^\p{L}\p{N}']/gu,'');
+// restituisce solo la parte del campo non ancora tradotta
+function newPart(){
+  const words=txt.value.trim().split(/\s+/).filter(Boolean);
+  let n=doneWords.length;
+  if(n && words.length>=n && doneWords.every((w,i)=>norm(w)===norm(words[i]))) return {words,fresh:words.slice(n)};
+  return {words,fresh:words}; // il campo è ripartito da zero o è stato modificato
+}
+function submitField(fromEnter){
+  clearTimeout(idle);
+  if(isMuted() && fromEnter!==true){ doneWords=txt.value.trim().split(/\s+/).filter(Boolean); return; }
+  const {words,fresh}=newPart();
+  const t=fresh.join(' ').trim();
+  if(t.length>0){ addPair(t); statusEl.textContent=''; }
+  if(fromEnter===true || words.length>60){ txt.value=''; doneWords=[]; }
+  else doneWords=words; // il testo resta nel campo ma non viene più ritradotto
+}
+txt.addEventListener('input',()=>{
+  clearTimeout(idle);
+  if(!txt.value.trim()){ doneWords=[]; return; }
+  if(isMuted()){ doneWords=txt.value.trim().split(/\s+/).filter(Boolean); return; } // eco: scarta
+  if(newPart().fresh.join(' ').length>2) idle=setTimeout(submitField,1800);
+});
+txt.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); submitField(true); }});
+
+// ---- Microfono della pagina (solo su indirizzi https) ----
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, wantOn=false;
+const localFile=!/^https:$/.test(location.protocol) && !['localhost','127.0.0.1'].includes(location.hostname);
+
+if(localFile){
+  mic.hidden=true;
+  statusEl.textContent='Tocca il campo e usa il microfono della tastiera: quando ti fermi traduco da solo.';
+}else if(!SR){
+  mic.hidden=true;
+  statusEl.textContent='Browser senza riconoscimento vocale: usa il microfono della tastiera.';
+}else{
+  rec=new SR(); rec.lang='it-IT'; rec.continuous=true; rec.interimResults=true;
+  rec.onstart=()=>{mic.classList.add('on');statusEl.textContent='Ti ascolto… (lingua: '+(rec.lang==='en-US'?'inglese':'italiano')+', cambia con il pulsante in alto)';};
+  rec.onend=()=>{ mic.classList.remove('on'); setLive(''); if(wantOn){ try{rec.start();}catch(e){} } else statusEl.textContent=''; };
+  rec.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){ wantOn=false; statusEl.textContent='Microfono bloccato: consenti l’accesso nelle impostazioni del sito.'; }
+  };
+  rec.onresult=ev=>{
+    if(isMuted()){ setLive(''); return; }
+    let interim='';
+    for(let i=ev.resultIndex;i<ev.results.length;i++){
+      const r=ev.results[i], t=r[0].transcript.trim();
+      if(r.isFinal){ setLive(''); if(t) addPair(t); } else interim+=t+' ';
+    }
+    setLive(interim.trim());
+  };
+  mic.addEventListener('click',()=>{
+    if(wantOn){ wantOn=false; rec.stop(); }
+    else { wantOn=true; try{rec.start();}catch(e){} }
+  });
+}
+
+$('show').addEventListener('click',()=>{
+  const on=document.body.classList.toggle('showtext');
+  $('show').textContent=on?'Nascondi testo':'Mostra testo';
+});
+$('clear').addEventListener('click',()=>{ speechSynthesis&&speechSynthesis.cancel(); list.querySelectorAll('.pair').forEach(n=>n.remove()); liveEl=null; empty.hidden=false; });
+</script>
+</body>
+</html>
